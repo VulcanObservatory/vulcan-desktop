@@ -1,0 +1,103 @@
+name: macOS dmg (manual runner)
+
+# Manual macOS build used while the macos-15 (arm64) pool has no capacity.
+# Pick the runner pool when dispatching: whichever pool frees a machine first
+# produces vulcan-macos.dmg and publishes it to the master repo's "apps" release.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner label
+        type: choice
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26
+          - macos-14
+
+concurrency:
+  group: macos-dmg-${{ inputs.runner }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: dmg on ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain versions
+        run: |
+          sw_vers
+          uname -m
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install CLI
+        run: npm install --no-audit --no-fund
+
+      - name: Build dmg
+        run: npx tauri build --bundles dmg
+
+      - name: List bundles
+        run: ls -lh src-tauri/target/release/bundle/dmg
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg-manual
+          if-no-files-found: error
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+
+  publish:
+    name: Publish dmg to the master repo
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: build
+    concurrency:
+      group: macos-dmg-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-dmg-manual
+          path: dist
+
+      - name: Stage as vulcan-macos.dmg
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          src=$(find dist -type f -name '*.dmg' | head -1)
+          [ -n "$src" ] || { echo "nenhum dmg gerado" >&2; exit 1; }
+          mv "$src" out/vulcan-macos.dmg
+          ls -la out
+
+      - name: Attach to the master repo's rolling "apps" release
+        env:
+          GH_TOKEN: ${{ secrets.MASTER_REPO_TOKEN }}
+          MASTER: ${{ vars.VULCAN_MASTER_REPO || 'VulcanObservatory/Vulcan-Observatory' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "MASTER_REPO_TOKEN is not set in this repository; skipping publish." >&2
+            exit 1
+          fi
+          gh release upload apps out/vulcan-macos.dmg -R "$MASTER" --clobber
+          gh release view apps -R "$MASTER" --json assets --jq '.assets[] | .name + " (" + (.size|tostring) + " bytes)"'
