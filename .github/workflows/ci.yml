@@ -167,19 +167,20 @@ jobs:
       - name: Stage real files with proper names
         run: |
           set -euo pipefail
-          cd dist
-          ls -la
-          appimage=$(ls *.AppImage | head -1)
-          deb=$(ls *.deb | head -1)
-          nsis=$(ls *.exe | head -1)
-          msi=$(ls *.msi | head -1)
-          dmg=$(ls *.dmg | head -1)
-          mv "$appimage" vulcan-linux.AppImage
-          mv "$deb" vulcan-linux.deb
-          mv "$nsis" vulcan-windows-setup.exe
-          mv "$msi" vulcan-windows.msi
-          mv "$dmg" vulcan-macos.dmg
-          ls -la
+          mkdir -p out
+          pick() { find dist -type f -name "$1" | head -1; }
+          appimage=$(pick '*.AppImage'); deb=$(pick '*.deb')
+          nsis=$(pick '*.exe');      msi=$(pick '*.msi'); dmg=$(pick '*.dmg')
+          [ -n "$appimage" ] && mv "$appimage" out/vulcan-linux.AppImage
+          [ -n "$deb" ]      && mv "$deb"      out/vulcan-linux.deb
+          [ -n "$nsis" ]     && mv "$nsis"     out/vulcan-windows-setup.exe
+          [ -n "$msi" ]      && mv "$msi"      out/vulcan-windows.msi
+          if [ -n "$dmg" ]; then
+            mv "$dmg" out/vulcan-macos.dmg
+          else
+            echo "sem dmg: nenhum runner macOS subiu nesta rodada"
+          fi
+          ls -la out
 
       - name: Attach to the master repo's rolling "apps" release
         env:
@@ -197,8 +198,8 @@ jobs:
               --notes "Rolling builds of the Vulcão apps for every platform. Real files, not zips: APK (release is debug-signed and installs directly), AAB for Play upload, unsigned IPA, macOS dmg, Windows installer and msi, Linux AppImage and deb."
           fi
           present=()
-          for f in dist/vulcan-windows-setup.exe dist/vulcan-windows.msi dist/vulcan-macos.dmg \
-                   dist/vulcan-linux.AppImage dist/vulcan-linux.deb; do
+          for f in out/vulcan-windows-setup.exe out/vulcan-windows.msi out/vulcan-macos.dmg \
+                   out/vulcan-linux.AppImage out/vulcan-linux.deb; do
             [ -f "$f" ] && present+=("$f")
           done
           if [ ${#present[@]} -eq 0 ]; then
