@@ -151,7 +151,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: [linux, windows, macos]
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'repository_dispatch')
+    # Publishes whatever platform built: a missing macOS runner must not block
+    # the Windows and Linux files from reaching the release.
+    if: always() && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'repository_dispatch')
     permissions:
       contents: read
     steps:
@@ -194,11 +196,14 @@ jobs:
               --title "Apps (rolling builds)" \
               --notes "Rolling builds of the Vulcão apps for every platform. Real files, not zips: APK (release is debug-signed and installs directly), AAB for Play upload, unsigned IPA, macOS dmg, Windows installer and msi, Linux AppImage and deb."
           fi
-          gh release upload apps \
-            dist/vulcan-windows-setup.exe \
-            dist/vulcan-windows.msi \
-            dist/vulcan-macos.dmg \
-            dist/vulcan-linux.AppImage \
-            dist/vulcan-linux.deb \
-            -R "$MASTER" --clobber
+          present=()
+          for f in dist/vulcan-windows-setup.exe dist/vulcan-windows.msi dist/vulcan-macos.dmg \
+                   dist/vulcan-linux.AppImage dist/vulcan-linux.deb; do
+            [ -f "$f" ] && present+=("$f")
+          done
+          if [ ${#present[@]} -eq 0 ]; then
+            echo "no bundles to publish" >&2
+            exit 1
+          fi
+          gh release upload apps "${present[@]}" -R "$MASTER" --clobber
           gh release view apps -R "$MASTER" --json assets --jq '.assets[] | .name + " (" + (.size|tostring) + " bytes)"'
