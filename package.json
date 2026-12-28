@@ -1,0 +1,15 @@
+{
+  "name": "vulcan-desktop",
+  "version": "1.0.0",
+  "description": "Aplicativo do Observatório do Vulcão para Windows, macOS e Linux",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}
