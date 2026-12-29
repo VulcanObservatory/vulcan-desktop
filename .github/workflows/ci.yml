@@ -113,9 +113,12 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi
 
   macos:
-    name: macOS — dmg
-    runs-on: macos-15
-    timeout-minutes: 60
+    name: macOS — dmg (universal)
+    # macos-15-intel is the pool that actually hands out machines; the arm64
+    # pool (macos-15) has been queueing without a runner for hours. A universal
+    # binary is built here so the same dmg runs natively on Intel and Apple Silicon.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -124,6 +127,8 @@ jobs:
           node-version: "20"
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -132,11 +137,11 @@ jobs:
       - name: Install CLI
         run: npm install --no-audit --no-fund
 
-      - name: Build dmg
-        run: npx tauri build --bundles dmg
+      - name: Build universal dmg
+        run: npx tauri build --target universal-apple-darwin --bundles dmg
 
       - name: List bundles
-        run: ls -lh src-tauri/target/release/bundle/dmg
+        run: find src-tauri/target -path '*bundle/dmg/*.dmg' -exec ls -lh {} \;
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
@@ -144,7 +149,7 @@ jobs:
         with:
           name: macos-dist
           if-no-files-found: error
-          path: src-tauri/target/release/bundle/dmg/*.dmg
+          path: src-tauri/target/**/release/bundle/dmg/*.dmg
 
   publish:
     name: Publish desktop builds to the master repo
