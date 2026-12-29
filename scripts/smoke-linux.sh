@@ -52,7 +52,17 @@ VULCAN_SMOKE_OUT="$LOG" dbus-run-session -- "$work/squashfs-root/AppRun" >"$APP_
 APP=$!
 sleep 3
 
-shot() { scrot "$1" >/dev/null 2>&1 || true; }
+# scrot is the fast path; ImageMagick's import is the fallback. Without either
+# there are no pixels to judge, so say so instead of reporting a flat image.
+if command -v scrot >/dev/null 2>&1; then
+  shot() { scrot "$1" >/dev/null 2>&1 || true; }
+elif command -v import >/dev/null 2>&1; then
+  shot() { import -window root "$1" >/dev/null 2>&1 || true; }
+else
+  printf '/\t-\t0\t1\tFAIL no screenshot tool (scrot or imagemagick import)\n' >> "$RESULTS"
+  note "FAIL no screenshot tool on this runner"
+  exit 1
+fi
 
 # ImageMagick 6 (identify/convert) on ubuntu-22.04, ImageMagick 7 (magick) elsewhere.
 if command -v magick >/dev/null 2>&1; then
@@ -91,7 +101,7 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
         step*)
           route=${line#step }
           [ -z "$route" ] && route=/
-          sleep 7   # let the route paint
+          sleep 1   # the app only announces a screen once it has painted
           slug=$(printf '%s' "$route" | tr '/' '_' | sed 's/^_//;s/_$//')
           [ -z "$slug" ] && slug=home
           name=$(printf '%02d-%s.png' "$cursor" "$slug")

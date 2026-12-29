@@ -184,7 +184,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            xvfb xdotool imagemagick dbus-x11 \
+            xvfb xdotool scrot imagemagick dbus-x11 \
             libgtk-3-0 libwebkit2gtk-4.1-0 fonts-dejavu-core
 
       - name: Download the Linux bundle built above

@@ -99,11 +99,15 @@ fn run_smoke_walk(app: &tauri::AppHandle) {
         std::thread::sleep(std::time::Duration::from_secs(12));
         for route in SMOKE_ROUTES {
             let url = if route == "/" { HOME.to_string() } else { format!("https://vulcao.org{route}") };
-            write(&format!("step {route}"));
             if let Ok(parsed) = url.parse() {
                 let _ = window.navigate(parsed);
             }
+            // Announce the screen only after it had time to load and paint, so a
+            // line always means "this route is on screen now" and the runner's
+            // screenshot can never drift onto the next one.
             std::thread::sleep(std::time::Duration::from_secs(9));
+            write(&format!("step {route}"));
+            std::thread::sleep(std::time::Duration::from_secs(2));
         }
         write("done");
     });
