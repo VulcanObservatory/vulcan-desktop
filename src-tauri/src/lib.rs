@@ -89,10 +89,18 @@ fn run_smoke_walk(app: &tauri::AppHandle) {
         return;
     };
     std::thread::spawn(move || {
-        let mut write = |line: &str| {
+        let write = |line: &str| {
             use std::io::Write;
-            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&out) {
-                let _ = writeln!(file, "{line}");
+            if let Some(dir) = std::path::Path::new(&out).parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            match std::fs::OpenOptions::new().create(true).append(true).open(&out) {
+                Ok(mut file) => {
+                    let _ = writeln!(file, "{line}");
+                }
+                // A smoke run that cannot write is a failed smoke run: say why
+                // instead of staying quiet.
+                Err(err) => eprintln!("smoke: nao consegui escrever em {out}: {err}"),
             }
         };
         // The first navigation is the window's own; give the site time to boot.

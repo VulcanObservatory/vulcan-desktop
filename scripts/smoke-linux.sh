@@ -17,6 +17,11 @@ set -uo pipefail
 DIST="${1:-dist}"
 OUT="${2:-out}"
 mkdir -p "$OUT"
+# The app is started with VULCAN_SMOKE_OUT pointing at this directory, and it
+# does not run with the caller's working directory: a relative path there lands
+# nowhere. Everything the script and the app have to agree on is absolute.
+OUT=$(cd "$OUT" && pwd)
+DIST=$(cd "$DIST" && pwd)
 RESULTS="$OUT/results.tsv"
 : > "$RESULTS"
 LOG="$OUT/smoke.log"
@@ -44,11 +49,17 @@ note "bundle size: $(du -sh "$work/squashfs-root" | cut -f1)"
 note "bundled gst plugins: $(find "$work/squashfs-root" -path '*gst-plugins*' -name '*.so' | wc -l) libraries"
 
 export DISPLAY=:99
-Xvfb :99 -screen 0 1400x1000x24 >"$OUT/xvfb.log" 2>&1 &
+# The screen is the window size, so a screenshot is the app and nothing else.
+Xvfb :99 -screen 0 1280x860x24 >"$OUT/xvfb.log" 2>&1 &
 XVFB=$!
 sleep 2
 
-VULCAN_SMOKE_OUT="$LOG" dbus-run-session -- "$work/squashfs-root/AppRun" >"$APP_LOG" 2>&1 &
+# The runner is a container: it cannot create the user namespaces WebKit's web
+# process sandbox needs, and WebKit then logs "internallyFailedLoadTimerFired"
+# while some subresources fail. That is the runner, not the app, so the sandbox
+# is off for the smoke run and the screenshots show what a desktop shows.
+VULCAN_SMOKE_OUT="$LOG" WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 \
+  dbus-run-session -- "$work/squashfs-root/AppRun" >"$APP_LOG" 2>&1 &
 APP=$!
 sleep 3
 
@@ -107,6 +118,12 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
           name=$(printf '%02d-%s.png' "$cursor" "$slug")
           shot "$OUT/$name"
           read -r colors mean <<<"$(measure "$OUT/$name")"
+          if [ "$colors" -lt 200 ]; then
+            # A screen caught mid-paint is not a broken screen: look again.
+            sleep 3
+            shot "$OUT/$name"
+            read -r colors mean <<<"$(measure "$OUT/$name")"
+          fi
           verdict=$(verdict_for "$colors" "$mean")
           case "$verdict" in FAIL*) fails=$((fails + 1));; esac
           printf '%s\t%s\t%s\t%s\t%s\n' "$route" "$name" "$colors" "$mean" "$verdict" >> "$RESULTS"
