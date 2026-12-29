@@ -69,21 +69,23 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi
 
   macos:
-    name: macOS release
-    runs-on: macos-15
-    timeout-minutes: 60
+    name: macOS release (universal)
+    runs-on: macos-15-intel
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
       - run: npm install --no-audit --no-fund
-      - run: npx tauri build --bundles dmg
+      - run: npx tauri build --target universal-apple-darwin --bundles dmg
       - name: Create GitHub release with the macOS bundle
         uses: softprops/action-gh-release@v2
         with:
-          files: src-tauri/target/release/bundle/dmg/*.dmg
+          files: src-tauri/target/**/release/bundle/dmg/*.dmg
