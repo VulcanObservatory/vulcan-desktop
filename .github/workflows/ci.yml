@@ -47,6 +47,23 @@ jobs:
             libssl-dev \
             libayatana-appindicator3-dev
 
+      # WebKitGTK plays media through GStreamer. Without the plugins, the moment
+      # a page creates an audio or video element WebKit's web process aborts and
+      # the window stays white. The AppImage carries its own WebKit, so it also
+      # has to carry the plugins: they go into the bundle as resources.
+      - name: Bundle GStreamer plugins
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-gl
+          mkdir -p src-tauri/gst-plugins
+          cp -a /usr/lib/x86_64-linux-gnu/gstreamer-1.0/. src-tauri/gst-plugins/
+          scanner=$(ls /usr/lib/x86_64-linux-gnu/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner \
+                     /usr/libexec/gstreamer-1.0/gst-plugin-scanner 2>/dev/null | head -1 || true)
+          [ -n "$scanner" ] && cp -a "$scanner" src-tauri/gst-plugins/ || true
+          echo "plugins: $(ls src-tauri/gst-plugins | wc -l) files, $(du -sh src-tauri/gst-plugins | cut -f1)"
+          ls src-tauri/gst-plugins | grep -E 'autodetect|playback|typefind|libav' || true
+
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -150,6 +167,48 @@ jobs:
           name: macos-dist
           if-no-files-found: error
           path: src-tauri/target/**/release/bundle/dmg/*.dmg
+
+  smoke:
+    name: Smoke — app opens and renders (does not block the release)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    needs: [linux]
+    # Non-blocking on purpose: a runner without a display must never hold back
+    # the binaries people download. The outcome goes to the job summary and the
+    # screenshots stay as artifacts.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Runtime for the headless run
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xdotool imagemagick dbus-x11 \
+            libgtk-3-0 libwebkit2gtk-4.1-0 fonts-dejavu-core
+
+      - name: Download the Linux bundle built above
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-dist
+          path: dist
+
+      - name: Open the app in Xvfb and screenshot every main screen
+        run: bash scripts/smoke-linux.sh dist out
+
+      - name: Write the summary
+        if: always()
+        run: bash scripts/smoke-summary.sh out >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-screens
+          path: |
+            out/*.png
+            out/*.log
+          if-no-files-found: ignore
 
   publish:
     name: Publish desktop builds to the master repo
